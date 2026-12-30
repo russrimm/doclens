@@ -7,15 +7,31 @@ One setting, `AiProvider`, switches between:
 - **Azure Entra Keyless**: Azure OpenAI for chat and embeddings plus Azure AI Search as the vector store, authenticated with `DefaultAzureCredential` (Azure CLI sign-in locally, managed identity in Azure). No API keys anywhere.
 - **Ollama**: a fully offline, free local setup using Ollama for chat and embeddings plus a local SQLite (sqlite-vec) or in-memory vector store.
 
+## Screenshots
+
+Both screenshots show the DocLens workspace before any documents are uploaded.
+
+### Local Ollama
+
+![DocLens in Ollama mode with the document upload area and library on the left, the question and answer pane on the right, and the Ollama badge in the header](docs/images/doclens-ollama.png)
+
+*Local Ollama mode: upload documents in the sidebar and ask questions in the chat pane.*
+
+### Azure Entra Keyless
+
+![DocLens in Azure mode with the Azure Entra Keyless badge in the header](docs/images/doclens-azure.png)
+
+*Azure Entra Keyless mode: the same workspace, configured to use Azure OpenAI and Azure AI Search through Microsoft Entra ID without API keys.*
+
 ## Architecture
 
-`~text
+```text
 Ingestion:  Upload -> Extract text (keep page/heading) -> Chunk (500 tokens, 80 overlap)
             -> Embed chunks -> Store vectors
 
 Question:   User question -> Embed query -> Vector search (top 5)
             -> Grounded prompt with numbered sources -> Stream answer with citations
-`~
+```
 
 | Project | Responsibility |
 | --- | --- |
@@ -80,7 +96,7 @@ The older Semantic Kernel vector store connectors stopped at preview releases, s
 
 `src/DocLens.Web/appsettings.json` holds both providers. Change `AiProvider` and restart, or set the environment variable `AiProvider=Azure`. The default is `Ollama`.
 
-`~json
+```json
 {
   "AiProvider": "Ollama",
   "Azure": {
@@ -114,7 +130,7 @@ The older Semantic Kernel vector store connectors stopped at preview releases, s
     "HistoryTurns": 3
   }
 }
-`~
+```
 
 Only the selected backend is created. An invalid provider or missing required value fails at startup; the app never silently falls back to the other backend. Azure and Ollama use different embedding dimensions, so each provider keeps its own catalog under `App_Data`.
 
@@ -123,19 +139,19 @@ Only the selected backend is created. An invalid provider or missing required va
 1. Install the .NET 10 SDK (10.0.405 or later .NET 10 patch) and Ollama.
 2. Start Ollama and download the models while online:
 
-   `~bash
+   ```bash
    ollama serve            # if the server is not already running
    ollama pull nomic-embed-text:v1.5
    ollama pull llama3.1:8b
-   `~
+   ```
 
 3. Run DocLens:
 
-   `~bash
+   ```bash
    dotnet restore
    export AiProvider=Ollama
    dotnet run --project src/DocLens.Web
-   `~
+   ```
 
 4. Open the URL printed in the console (by default `http://localhost:5251`), upload documents, and ask questions.
 
@@ -153,7 +169,7 @@ DocLens never uses Azure API keys. Access is granted through Azure RBAC to your 
 1. Install Azure CLI 2.94.1 or later. You need an Azure OpenAI resource with the chat deployment `doclens-chat` and the embedding deployment `text-embedding-3-small`, plus an Azure AI Search service. Assigning roles requires Owner, User Access Administrator, or Role Based Access Control Administrator.
 2. Sign in and optionally disable key authentication on the resources:
 
-   `~bash
+   ```bash
    az login
    az account set --subscription "<subscription-id>"
 
@@ -164,7 +180,7 @@ DocLens never uses Azure API keys. Access is granted through Azure RBAC to your 
 
    az resource update --ids "$OPENAI_ID" --set properties.disableLocalAuth=true
    az search service update -g "$RG" -n "<search-service>" --disable-local-auth
-   `~
+   ```
 
 3. Assign roles:
 
@@ -174,7 +190,7 @@ DocLens never uses Azure API keys. Access is granted through Azure RBAC to your 
    | Search Index Data Contributor | Azure AI Search service | Upload, query, and delete chunks. |
    | Search Service Contributor | Azure AI Search service | Create the index on first use. |
 
-   `~bash
+   ```bash
    assign_doclens_roles() {
      local principal="$1"
      local type="$2"
@@ -191,18 +207,18 @@ DocLens never uses Azure API keys. Access is granted through Azure RBAC to your 
 
    # Local developer
    assign_doclens_roles "$ME_ID" User
-   `~
+   ```
 
 4. Put your endpoints in `appsettings.json` (or environment variables `Azure__OpenAI__Endpoint` and `Azure__Search__Endpoint`) and run:
 
-   `~bash
+   ```bash
    export AiProvider=Azure
    dotnet run --project src/DocLens.Web
-   `~
+   ```
 
 5. For Azure App Service, enable the system-assigned managed identity and grant it the same roles:
 
-   `~bash
+   ```bash
    az webapp identity assign -g "$RG" -n "<web-app>"
    APP_ID=$(az webapp identity show -g "$RG" -n "<web-app>" --query principalId -o tsv)
    assign_doclens_roles "$APP_ID" ServicePrincipal
@@ -210,7 +226,7 @@ DocLens never uses Azure API keys. Access is granted through Azure RBAC to your 
      --settings AiProvider=Azure \
      Azure__OpenAI__Endpoint="https://your-openai.openai.azure.com/" \
      Azure__Search__Endpoint="https://your-search.search.windows.net"
-   `~
+   ```
 
 New role assignments can take several minutes to apply. On a 401 or 403, check the tenant, the role scope, and that the role was granted to the identity actually running the app. Search Service Contributor can also read search admin keys; for tighter production access, create the index during deployment and grant the running app only the other two roles.
 
@@ -218,10 +234,10 @@ This app has no user sign-in of its own. Before sharing a deployment, add authen
 
 ## Build and test
 
-`~bash
+```bash
 dotnet build DocLens.slnx -c Release
 dotnet test DocLens.slnx -c Release
-`~
+```
 
 `DocLens.sln` is also included for tools that prefer the classic solution format. Tests do not need Ollama, Azure, or any credentials: model calls are replaced by deterministic fakes, and the vector store is the in-memory store.
 
