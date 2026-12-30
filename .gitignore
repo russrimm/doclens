@@ -1,0 +1,38 @@
+## .NET
+bin/
+obj/
+out/
+artifacts/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+project.lock.json
+*.binlog
+
+## IDE
+.vs/
+.vscode/
+.idea/
+*.swp
+
+## Test results
+TestResults/
+coverage/
+*.coverage
+*.trx
+
+## Local data and databases
+App_Data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+## Local configuration and secrets
+appsettings.Development.json
+appsettings.Local.json
+*.local.json
+.env
+.env.*
+secrets.json

@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DocLens.Core/DocLens.Core.csproj" />
+    <Project Path="src/DocLens.Ingestion/DocLens.Ingestion.csproj" />
+    <Project Path="src/DocLens.Providers/DocLens.Providers.csproj" />
+    <Project Path="src/DocLens.Rag/DocLens.Rag.csproj" />
+    <Project Path="src/DocLens.Web/DocLens.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DocLens.Tests/DocLens.Tests.csproj" />
+  </Folder>
+</Solution>

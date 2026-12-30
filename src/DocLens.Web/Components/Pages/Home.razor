@@ -1,0 +1,397 @@
+@page "/"
+@rendermode InteractiveServer
+@implements IDisposable
+@using DocLens.Core
+@using DocLens.Core.Abstractions
+@using DocLens.Core.Chat
+@using DocLens.Core.Configuration
+@using DocLens.Core.Documents
+@inject IDocumentService Documents
+@inject IRagService Rag
+@inject IProviderInfo Provider
+@inject AiOptions Options
+
+<PageTitle>DocLens</PageTitle>
+
+<div class="shell">
+    <header class="topbar">
+        <div class="brand">
+            <span class="logo" aria-hidden="true">DL</span>
+            <div>
+                <h1>DocLens</h1>
+                <p class="tagline">Ask questions. Get answers grounded in your documents.</p>
+            </div>
+        </div>
+        <div class="provider @(Provider.Provider == "Azure" ? "provider-azure" : "provider-ollama")"
+             title="@($"{Provider.ChatModel} · {Provider.EmbeddingModel} ({Provider.EmbeddingDimensions}d) · {Provider.VectorStore}")">
+            <span class="dot" aria-hidden="true"></span>
+            <span>@Provider.DisplayName</span>
+        </div>
+    </header>
+
+    <main class="layout">
+        <aside class="panel library" aria-label="Document library">
+            <h2>Documents</h2>
+
+            <label class="dropzone @(_uploading ? "busy" : "")">
+                <InputFile OnChange="OnFilesSelected" multiple accept=".pdf,.txt,.md,.markdown" disabled="@_uploading" />
+                <span class="dropzone-title">@(_uploading ? "Indexing…" : "Upload PDF, TXT, or Markdown")</span>
+                <span class="dropzone-hint">Up to @Options.Rag.MaxUploadMegabytes MB per file</span>
+            </label>
+
+            @if (_notices.Count > 0)
+            {
+                <ul class="notices" aria-live="polite">
+                    @foreach (var notice in _notices)
+                    {
+                        <li class="@(notice.IsError ? "notice error" : "notice")">@notice.Text</li>
+                    }
+                </ul>
+            }
+
+            @if (_documents.Count == 0)
+            {
+                <p class="empty">No documents indexed yet.</p>
+            }
+            else
+            {
+                <ul class="doclist">
+                    @foreach (var doc in _documents)
+                    {
+                        <li class="doc">
+                            <label class="doc-select">
+                                <input type="checkbox" checked="@_selected.Contains(doc.DocId)"
+                                       @onchange="e => ToggleSelected(doc.DocId, e)" disabled="@_asking" />
+                                <span class="doc-info">
+                                    <span class="doc-name" title="@doc.Filename">@doc.Filename</span>
+                                    <span class="doc-meta">
+                                        @doc.ChunkCount @(doc.ChunkCount == 1 ? "chunk" : "chunks")
+                                        @if (doc.PageCount is int pages)
+                                        {
+                                            <text> · @pages @(pages == 1 ? "page" : "pages")</text>
+                                        }
+                                        · @FormatSize(doc.SizeBytes)
+                                    </span>
+                                </span>
+                            </label>
+                            <button class="icon-btn" title="Remove @doc.Filename" aria-label="Remove @doc.Filename"
+                                    @onclick="() => RemoveAsync(doc)" disabled="@(_asking || _uploading)">✕</button>
+                        </li>
+                    }
+                </ul>
+                <p class="hint">@(_selected.Count == 0 ? "Searching all documents." : $"Searching {_selected.Count} selected.")</p>
+                <div class="library-actions">
+                    <button class="btn secondary" @onclick="ReindexAsync" disabled="@(_asking || _uploading)">Reindex</button>
+                    <button class="btn danger" @onclick="ClearAsync" disabled="@(_asking || _uploading)">Clear all</button>
+                </div>
+            }
+        </aside>
+
+        <section class="panel chat" aria-label="Question answering">
+            <div class="chat-header">
+                <h2>Ask your documents</h2>
+                @if (_turns.Count > 0)
+                {
+                    <button class="btn secondary small" @onclick="ClearChat" disabled="@_asking">New conversation</button>
+                }
+            </div>
+
+            <div class="messages" aria-live="polite">
+                @if (_turns.Count == 0 && !_asking)
+                {
+                    <div class="placeholder">
+                        <p>Upload a document, then ask a question such as “What are the main conclusions?”</p>
+                        <p class="hint">Answers cite their sources as [1], [2], and each source shows its file and page.</p>
+                    </div>
+                }
+
+                @foreach (var turn in _turns)
+                {
+                    <div class="bubble user">@turn.Question</div>
+                    <div class="bubble assistant">
+                        <div class="answer">@turn.Answer</div>
+                        @if (turn.Sources.Count > 0)
+                        {
+                            <details class="sources">
+                                <summary>@turn.Sources.Count @(turn.Sources.Count == 1 ? "source" : "sources")</summary>
+                                <ol class="source-list">
+                                    @foreach (var source in turn.Sources)
+                                    {
+                                        <li value="@source.Number">
+                                            <div class="source-label">@source.Label</div>
+                                            <div class="source-excerpt">@source.Excerpt</div>
+                                        </li>
+                                    }
+                                </ol>
+                            </details>
+                            @if (turn.InvalidCitations.Count > 0)
+                            {
+                                <p class="warning">The answer referenced @string.Join(", ", turn.InvalidCitations.Select(n => $"[{n}]")), which is not among the retrieved sources.</p>
+                            }
+                        }
+                    </div>
+                }
+
+                @if (_asking)
+                {
+                    <div class="bubble user">@_pendingQuestion</div>
+                    <div class="bubble assistant">
+                        <div class="answer">@(_currentAnswer.Length == 0 ? "Searching…" : _currentAnswer)<span class="cursor" aria-hidden="true"></span></div>
+                        @if (_currentSources.Count > 0)
+                        {
+                            <details class="sources" open>
+                                <summary>@_currentSources.Count @(_currentSources.Count == 1 ? "source" : "sources")</summary>
+                                <ol class="source-list">
+                                    @foreach (var source in _currentSources)
+                                    {
+                                        <li value="@source.Number">
+                                            <div class="source-label">@source.Label</div>
+                                            <div class="source-excerpt">@source.Excerpt</div>
+                                        </li>
+                                    }
+                                </ol>
+                            </details>
+                        }
+                    </div>
+                }
+            </div>
+
+            <form class="composer" @onsubmit="AskAsync" @onsubmit:preventDefault>
+                <textarea @bind="_question" @bind:event="oninput" rows="2" placeholder="Ask a question about your documents…"
+                          aria-label="Question" disabled="@_asking"></textarea>
+                @if (_asking)
+                {
+                    <button type="button" class="btn secondary" @onclick="Stop">Stop</button>
+                }
+                else
+                {
+                    <button type="submit" class="btn primary" disabled="@(string.IsNullOrWhiteSpace(_question))">Ask</button>
+                }
+            </form>
+        </section>
+    </main>
+</div>
+
+@code {
+    private sealed record Notice(string Text, bool IsError);
+
+    private sealed class Turn
+    {
+        public required string Question { get; init; }
+        public string Answer { get; set; } = "";
+        public IReadOnlyList<Citation> Sources { get; set; } = [];
+        public IReadOnlyList<int> InvalidCitations { get; set; } = [];
+    }
+
+    private IReadOnlyList<DocumentInfo> _documents = [];
+    private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
+    private readonly List<Notice> _notices = [];
+    private readonly List<Turn> _turns = [];
+    private string _question = "";
+    private string _pendingQuestion = "";
+    private string _currentAnswer = "";
+    private IReadOnlyList<Citation> _currentSources = [];
+    private bool _uploading;
+    private bool _asking;
+    private CancellationTokenSource? _cts;
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        _documents = await Documents.ListAsync();
+        _selected.RemoveWhere(id => _documents.All(d => d.DocId != id));
+    }
+
+    private void AddNotice(string text, bool isError = false)
+    {
+        _notices.Insert(0, new Notice(text, isError));
+        if (_notices.Count > 5)
+        {
+            _notices.RemoveAt(_notices.Count - 1);
+        }
+    }
+
+    private async Task OnFilesSelected(InputFileChangeEventArgs e)
+    {
+        _uploading = true;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(maximumFileCount: 20))
+            {
+                try
+                {
+                    await using var stream = file.OpenReadStream(Options.Rag.MaxUploadBytes);
+                    using var buffer = new MemoryStream();
+                    await stream.CopyToAsync(buffer);
+                    buffer.Position = 0;
+                    var result = await Documents.IngestAsync(file.Name, buffer);
+                    AddNotice(result.Message, result.Status == IngestStatus.Duplicate);
+                }
+                catch (DocLensException ex)
+                {
+                    AddNotice(ex.Message, true);
+                }
+                catch (IOException ex)
+                {
+                    AddNotice($"'{file.Name}' could not be read: {ex.Message}", true);
+                }
+                catch (Exception ex)
+                {
+                    AddNotice($"'{file.Name}' could not be indexed: {Describe(ex)}", true);
+                }
+            }
+        }
+        finally
+        {
+            await RefreshAsync();
+            _uploading = false;
+        }
+    }
+
+    private void ToggleSelected(string docId, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+        {
+            _selected.Add(docId);
+        }
+        else
+        {
+            _selected.Remove(docId);
+        }
+    }
+
+    private async Task RemoveAsync(DocumentInfo doc)
+    {
+        try
+        {
+            await Documents.DeleteAsync(doc.DocId);
+            AddNotice($"Removed '{doc.Filename}'.");
+        }
+        catch (Exception ex)
+        {
+            AddNotice($"Could not remove '{doc.Filename}': {Describe(ex)}", true);
+        }
+
+        await RefreshAsync();
+    }
+
+    private async Task ClearAsync()
+    {
+        try
+        {
+            await Documents.ClearAsync();
+            AddNotice("Removed all documents.");
+        }
+        catch (Exception ex)
+        {
+            AddNotice($"Could not clear documents: {Describe(ex)}", true);
+        }
+
+        await RefreshAsync();
+    }
+
+    private async Task ReindexAsync()
+    {
+        _uploading = true;
+        try
+        {
+            var count = await Documents.ReindexAsync();
+            AddNotice($"Reindexed {count} {(count == 1 ? "document" : "documents")}.");
+        }
+        catch (Exception ex)
+        {
+            AddNotice($"Reindex failed: {Describe(ex)}", true);
+        }
+        finally
+        {
+            await RefreshAsync();
+            _uploading = false;
+        }
+    }
+
+    private async Task AskAsync()
+    {
+        var question = _question.Trim();
+        if (question.Length == 0 || _asking)
+        {
+            return;
+        }
+
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+        _asking = true;
+        _pendingQuestion = question;
+        _question = "";
+        _currentAnswer = "";
+        _currentSources = [];
+
+        var history = _turns.Select(t => new ConversationTurn(t.Question, t.Answer)).ToList();
+        var filter = _selected.Count == 0 ? null : _selected.ToList();
+
+        try
+        {
+            await foreach (var text in Rag.AskAsync(
+                question,
+                filter,
+                sources => { _currentSources = sources; },
+                history,
+                _cts.Token))
+            {
+                _currentAnswer += text;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Keep the partial answer.
+        }
+        catch (Exception ex)
+        {
+            _currentAnswer += (_currentAnswer.Length > 0 ? "\n\n" : "") + "Error: " + Describe(ex);
+        }
+        finally
+        {
+            _turns.Add(new Turn
+            {
+                Question = question,
+                Answer = _currentAnswer,
+                Sources = _currentSources,
+                InvalidCitations = GroundedPromptBuilderInvalid(_currentAnswer, _currentSources),
+            });
+            _asking = false;
+            _currentAnswer = "";
+            _currentSources = [];
+        }
+    }
+
+    private static IReadOnlyList<int> GroundedPromptBuilderInvalid(string answer, IReadOnlyList<Citation> sources) =>
+        DocLens.Rag.GroundedPromptBuilder.FindInvalidCitations(answer, sources);
+
+    private void Stop() => _cts?.Cancel();
+
+    private void ClearChat()
+    {
+        _turns.Clear();
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        DocLensException => ex.Message,
+        HttpRequestException => "Could not reach the AI backend. Check that the configured provider is running and reachable.",
+        _ => ex.Message,
+    };
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes / (1024.0 * 1024.0):0.#} MB",
+    };
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}
