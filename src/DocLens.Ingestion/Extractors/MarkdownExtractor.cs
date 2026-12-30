@@ -18,7 +18,7 @@ public sealed partial class MarkdownExtractor : ITextExtractor
     public async Task<IReadOnlyList<ExtractedSection>> ExtractAsync(Stream content, string fileName, CancellationToken cancellationToken = default)
     {
         var bytes = await ExtractorSupport.ReadAllBytesAsync(content, cancellationToken).ConfigureAwait(false);
-        var text = ExtractorSupport.NormalizeNewlines(ExtractorSupport.DecodeUtf8(bytes, fileName));
+        var text = ExtractorSupport.NormalizeNewlines(ExtractorSupport.DecodeText(bytes, fileName));
         return Split(text);
     }
 
