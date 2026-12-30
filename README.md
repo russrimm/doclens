@@ -166,6 +166,10 @@ Keep Ollama on `localhost:11434` and use downloaded local models. In Ollama mode
 
 DocLens never uses Azure API keys. Access is granted through Azure RBAC to your signed-in user or to the app's managed identity.
 
+For an automated, Entra-protected Azure deployment, see the
+[Azure deployment guide](docs/AZURE-DEPLOYMENT.md). It provisions the app and
+its Azure dependencies and explains costs, access, and persistence limitations.
+
 1. Install Azure CLI 2.94.1 or later. You need an Azure OpenAI resource with the chat deployment `doclens-chat` and the embedding deployment `text-embedding-3-small`, plus an Azure AI Search service. Assigning roles requires Owner, User Access Administrator, or Role Based Access Control Administrator.
 2. Sign in and optionally disable key authentication on the resources:
 

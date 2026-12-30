@@ -85,7 +85,9 @@ public static class ProviderRegistration
             embeddingModel = embeddingDeployment;
             chatModel = chatDeployment;
             vectorStoreName = "Azure AI Search";
-            catalogRoot = Path.Combine(root, "App_Data", "azure");
+            catalogRoot = string.IsNullOrWhiteSpace(options.Azure.CatalogPath)
+                ? Path.Combine(root, "App_Data", "azure")
+                : Path.GetFullPath(options.Azure.CatalogPath, root);
         }
         else if (options.IsOllama)
         {

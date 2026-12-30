@@ -119,6 +119,16 @@ public class DependencyInjectionTests : IDisposable
     }
 
     [Fact]
+    public void Azure_catalog_can_use_a_configured_persistent_directory()
+    {
+        var values = Azure();
+        values["Azure:CatalogPath"] = "persistent";
+        using var provider = Build(values);
+        _ = provider.GetRequiredService<IDocumentCatalog>();
+        Assert.True(Directory.Exists(Path.Combine(_root, "persistent", "files")));
+    }
+
+    [Fact]
     public void Invalid_provider_fails_fast()
     {
         var values = Ollama();
