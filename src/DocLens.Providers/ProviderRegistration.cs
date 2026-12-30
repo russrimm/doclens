@@ -151,7 +151,8 @@ public static class ProviderRegistration
             sp.GetRequiredKeyedService<IEmbeddingGenerator<string, Embedding<float>>>(ServiceId));
         services.AddSingleton(sp =>
             sp.GetRequiredService<VectorStore>()
-              .GetCollection<string, ChunkRecord>(collection, ChunkSchema.Create(dimensions)));
+              .GetCollection<string, ChunkRecord>(collection, ChunkSchema.Create(
+                  dimensions, options.IsAzure ? DistanceFunction.CosineSimilarity : DistanceFunction.CosineDistance)));
 
         var providerName = options.IsAzure ? AiOptions.AzureProvider : AiOptions.OllamaProvider;
         var metadata = new IndexMetadata(providerName, embeddingModel, dimensions);

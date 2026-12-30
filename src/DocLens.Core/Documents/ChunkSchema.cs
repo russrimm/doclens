@@ -5,7 +5,7 @@ namespace DocLens.Core.Documents;
 /// <summary>Builds the vector store schema at runtime so one record type serves both embedding sizes.</summary>
 public static class ChunkSchema
 {
-    public static VectorStoreCollectionDefinition Create(int dimensions)
+    public static VectorStoreCollectionDefinition Create(int dimensions, string distanceFunction = DistanceFunction.CosineDistance)
     {
         if (dimensions <= 0)
         {
@@ -25,7 +25,7 @@ public static class ChunkSchema
                 new VectorStoreDataProperty(nameof(ChunkRecord.Content), typeof(string)),
                 new VectorStoreVectorProperty(nameof(ChunkRecord.Embedding), typeof(ReadOnlyMemory<float>), dimensions)
                 {
-                    DistanceFunction = DistanceFunction.CosineDistance,
+                    DistanceFunction = distanceFunction,
                 },
             ],
         };
