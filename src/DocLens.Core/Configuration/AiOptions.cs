@@ -25,6 +25,7 @@ public sealed class AzureAiOptions
 {
     public AzureOpenAIOptions OpenAI { get; set; } = new();
     public AzureSearchOptions Search { get; set; } = new();
+    public string? CatalogPath { get; set; }
 }
 
 public sealed class AzureOpenAIOptions
