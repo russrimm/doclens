@@ -47,10 +47,50 @@ public class ExtractorTests
         Assert.Equal("Bom text", Assert.Single(sections).Content);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Plain_text_decodes_bom_marked_utf16_and_utf32(bool bigEndian, bool utf32)
+    {
+        Encoding encoding = utf32
+            ? new UTF32Encoding(bigEndian, byteOrderMark: true, throwOnInvalidCharacters: true)
+            : new UnicodeEncoding(bigEndian, byteOrderMark: true, throwOnInvalidBytes: true);
+        var bytes = encoding.GetPreamble().Concat(encoding.GetBytes("Log: café 😀\r\nNext")).ToArray();
+
+        var sections = await new PlainTextExtractor().ExtractAsync(new MemoryStream(bytes), "log.txt");
+
+        Assert.Equal("Log: café 😀\nNext", Assert.Single(sections).Content);
+    }
+
+    [Fact]
+    public async Task Markdown_decodes_bom_marked_utf16_before_splitting_headings()
+    {
+        var encoding = new UnicodeEncoding(false, true, true);
+        var bytes = encoding.GetPreamble().Concat(encoding.GetBytes("# Guide\r\nRésumé")).ToArray();
+
+        var sections = await new MarkdownExtractor().ExtractAsync(new MemoryStream(bytes), "guide.md");
+
+        var section = Assert.Single(sections);
+        Assert.Equal("Guide", section.Section);
+        Assert.Equal("Résumé", section.Content);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0x00, 0xD8 })]
+    [InlineData(new byte[] { 0xFE, 0xFF, 0x00 })]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0x00, 0x00, 0x00, 0xD8, 0x00, 0x00 })]
+    [InlineData(new byte[] { 0x00, 0x00, 0xFE, 0xFF, 0x00, 0x11, 0x00, 0x00 })]
+    public async Task Malformed_bom_marked_unicode_is_rejected(byte[] bytes)
+    {
+        await Assert.ThrowsAsync<DocLensException>(() => new PlainTextExtractor().ExtractAsync(new MemoryStream(bytes), "bad.txt"));
+    }
+
     [Fact]
     public async Task Invalid_utf8_is_rejected()
     {
-        var bytes = new byte[] { 0xFF, 0xFE, 0x41, 0xC3, 0x28 };
+        var bytes = new byte[] { 0xC3, 0x28 };
         await Assert.ThrowsAsync<DocLensException>(() => new PlainTextExtractor().ExtractAsync(new MemoryStream(bytes), "bad.txt"));
     }
 

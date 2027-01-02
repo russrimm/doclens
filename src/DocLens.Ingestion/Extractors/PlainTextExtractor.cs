@@ -11,7 +11,7 @@ public sealed class PlainTextExtractor : ITextExtractor
     public async Task<IReadOnlyList<ExtractedSection>> ExtractAsync(Stream content, string fileName, CancellationToken cancellationToken = default)
     {
         var bytes = await ExtractorSupport.ReadAllBytesAsync(content, cancellationToken).ConfigureAwait(false);
-        var text = ExtractorSupport.NormalizeNewlines(ExtractorSupport.DecodeUtf8(bytes, fileName)).Trim();
+        var text = ExtractorSupport.NormalizeNewlines(ExtractorSupport.DecodeText(bytes, fileName)).Trim();
         return text.Length == 0 ? [] : [new ExtractedSection(text)];
     }
 }
