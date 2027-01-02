@@ -46,7 +46,7 @@ Dependencies point inward: Web references the other projects; Ingestion, Rag, an
 
 ### Ingestion details
 
-- Accepts `.pdf`, `.txt`, `.md`, and `.markdown` up to 20 MB (configurable). PDFs must have the `%PDF-` signature; text files must be valid UTF-8.
+- Accepts `.pdf`, `.txt`, `.md`, and `.markdown` up to 20 MB (configurable). PDFs must have the `%PDF-` signature. Text files must be valid UTF-8 (with or without a BOM), or UTF-16/UTF-32 with a BOM (little- or big-endian). Unmarked text is interpreted as UTF-8; other encodings are not detected and can be misinterpreted if their bytes are also valid UTF-8. Convert them to UTF-8 using the correct source encoding before uploading. Malformed input is rejected rather than decoded with replacement characters.
 - PDFs are extracted page by page, and chunks never cross a page boundary, so every citation names one exact page. A PDF with no usable text is reported as needing OCR.
 - Markdown is split by heading, and the heading path (for example `Guide > Install`) is kept as the section. Plain text has no pages, so its page number is null.
 - Chunks hold up to 500 tokens with 80 tokens of overlap, preferring paragraph boundaries, then sentences. A sentence longer than a chunk is split on token boundaries.

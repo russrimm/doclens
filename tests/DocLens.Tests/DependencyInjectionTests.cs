@@ -1,4 +1,8 @@
 using System.Reflection;
+using Azure;
+using Azure.Identity;
+using Azure.Search.Documents.Indexes;
+using Azure.Search.Documents.Indexes.Models;
 using DocLens.Core.Abstractions;
 using DocLens.Core.Configuration;
 using DocLens.Providers;
@@ -23,12 +27,16 @@ public class DependencyInjectionTests : IDisposable
         }
     }
 
-    private ServiceProvider Build(Dictionary<string, string?> values)
+    private ServiceProvider Build(Dictionary<string, string?> values, SearchIndexClient? searchClient = null)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDocLens(config, _root);
+        if (searchClient is not null)
+        {
+            services.AddSingleton(searchClient);
+        }
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -116,6 +124,33 @@ public class DependencyInjectionTests : IDisposable
         using var provider = Build(Azure());
         ResolveAll(provider, "Azure Entra Keyless");
         Assert.Contains("AzureOpenAI", provider.GetRequiredService<IChatCompletionService>().GetType().Name);
+    }
+
+    [Fact]
+    public async Task Azure_store_creates_a_cosine_search_index()
+    {
+        using var provider = Build(Azure(), new RecordingSearchIndexClient());
+        var exception = await Assert.ThrowsAsync<IndexCapturedException>(
+            () => provider.GetRequiredService<IChunkStore>().EnsureReadyAsync());
+
+        var algorithm = Assert.IsType<HnswAlgorithmConfiguration>(
+            Assert.Single(exception.Index.VectorSearch!.Algorithms));
+        Assert.Equal(VectorSearchAlgorithmMetric.Cosine, algorithm.Parameters.Metric);
+    }
+
+    private sealed class RecordingSearchIndexClient()
+        : SearchIndexClient(new Uri("https://test.search.windows.net"), new DefaultAzureCredential())
+    {
+        public override Task<Response<SearchIndex>> GetIndexAsync(string indexName, CancellationToken cancellationToken = default) =>
+            Task.FromException<Response<SearchIndex>>(new RequestFailedException(404, "Index does not exist."));
+
+        public override Task<Response<SearchIndex>> CreateIndexAsync(SearchIndex index, CancellationToken cancellationToken = default) =>
+            throw new IndexCapturedException(index);
+    }
+
+    private sealed class IndexCapturedException(SearchIndex index) : Exception
+    {
+        public SearchIndex Index { get; } = index;
     }
 
     [Fact]
